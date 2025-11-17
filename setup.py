@@ -14,7 +14,6 @@ setup(
     name="evalys-execution-engine",
     version="0.1.0",
     author="Evalys Team",
-    author_email="team@evalys.io",
     description="Execution Engine for Evalys - Privacy-preserving transaction execution",
     long_description=long_description,
     long_description_content_type="text/markdown",
