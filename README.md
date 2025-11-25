@@ -1,26 +1,48 @@
 # Evalys Execution Engine
 
-Transaction execution engine with privacy-preserving techniques for memecoin launchpads.
+Deterministic transaction execution engine with measurable privacy-preserving techniques for Solana launchpads.
 
 ## 🎯 Overview
 
-The Execution Engine provides:
-- 🔪 **Order Slicing**: Fragment large orders into smaller pieces
-- ⏱️ **Timing Randomization**: Add unpredictable delays
-- 🛡️ **MEV Protection**: Jito bundling and private routing
-- 📊 **Execution Monitoring**: Track transaction status
-- 🔄 **Retry Logic**: Automatic retry on failure
+The Execution Engine executes user intents on Solana launchpads following a well-defined pipeline with guaranteed invariants. It separates planning (Privacy Engine) from execution (this engine) and provides measurable privacy techniques.
+
+**What it does**:
+- Validates and executes intents with replay protection
+- Applies order slicing with configurable slice counts and size bounds
+- Adds timing jitter using uniform or Gaussian distributions within specified bounds
+- Routes transactions via direct RPC, Jito bundles, or relay networks
+- Monitors execution status and provides receipts
+
+**What it doesn't do**:
+- Plan execution strategy (handled by Privacy Engine)
+- Build launchpad-specific instructions (handled by Launchpad Adapters)
+- Manage burner wallets (handled by Burner Swarm)
 
 ## ✨ Features
 
-- 🔪 **Order Slicing**: Break large orders into randomized fragments
-- ⏱️ **Timing Jitter**: Gaussian and uniform distribution jitter
-- 🛡️ **MEV Protection**: Jito bundle support and private routing
-- 📊 **Transaction Building**: Build optimized transactions
-- 👀 **Execution Monitoring**: Real-time status tracking
-- 🔄 **Automatic Retries**: Retry failed transactions
-- 🌐 **REST API**: Full API for integration
-- 📦 **Standalone**: Can be used independently
+### Implemented (v0.1)
+
+- ✅ **Intent Validation**: Schema validation with Pydantic models
+- ✅ **Replay Guard**: Nullifier-based duplicate execution prevention
+- ✅ **Order Slicing**: Randomized order fragmentation with configurable bounds
+- ✅ **Timing Jitter**: Uniform and Gaussian distribution jitter within bounds
+- ✅ **Route Selection**: Direct RPC, Jito bundle, single-hop relay routing
+- ✅ **Transaction Building**: Basic transaction construction with priority fees
+- ✅ **Execution Monitoring**: Transaction status tracking
+- ✅ **Retry Logic**: Exponential backoff with configurable max retries
+- ✅ **Invariant Tests**: Replay guard, risk monotonicity, receipt gating, adapter correctness
+- ✅ **REST API**: Full API for integration
+- ✅ **Health Endpoints**: `/health` for monitoring
+
+### Planned
+
+- ⏳ **Multi-hop Relay Mesh**: n-hop relay routing with uniform random per hop
+- ⏳ **Bonk.fun Adapter Integration**: Full Bonk.fun transaction building
+- ⏳ **Arcium Receipt Gating**: Full Arcium receipt verification before execution
+- ⏳ **Batch Auctions**: Coordinated batch execution across multiple intents
+- ⏳ **Persistent Nullifier Store**: Redis/database backend for production
+- ⏳ **Metrics Endpoint**: Prometheus-compatible metrics
+- ⏳ **Advanced Retry Strategies**: Circuit breakers, adaptive retry
 
 ## 🚀 Installation
 
@@ -153,46 +175,122 @@ curl -X POST "http://localhost:8004/api/v1/execution/slice-order" \
 
 ## 🏗️ Architecture
 
+The execution engine follows a deterministic pipeline (see [Execution Spec](docs/execution-spec.md)):
+
 ```
-Execution Engine
-├── Order Slicer        # Fragment orders
-├── Timing Randomizer   # Add jitter
-├── Transaction Builder # Build transactions
-├── Execution Monitor   # Monitor status
-├── MEV Protection      # Jito & private routing
-└── Main Engine         # Coordinates all
+Execution Pipeline
+├── Intent Validation      # Schema validation
+├── Replay Guard          # Nullifier check
+├── Privacy Config        # Fetch from Privacy Engine
+├── Route Selection       # Direct/Jito/Relay/Multi-hop
+├── Order Slicing         # Fragment orders (if enabled)
+├── Timing Jitter         # Apply jitter schedule
+├── Transaction Building  # Build via adapter
+├── Simulation            # Validate before submit
+├── Submission            # Submit via selected route
+└── Receipt Generation    # Return execution receipt
+```
+
+**Module Structure**:
+```
+src/
+├── intents/              # Intent envelopes, validation, nullifiers
+├── routing/              # Route selection, jitter, batching
+├── adapters/             # Launchpad adapter interface
+├── receipts/             # Receipt models and verification
+├── execution/            # Core execution logic
+├── mev/                  # MEV protection (Jito, private routing)
+├── api/                  # REST API
+└── config/               # Configuration
 ```
 
 ## 🔧 Configuration
 
-Set environment variables:
+Copy `.env.example` to `.env` and configure:
 
 ```bash
-export SOLANA_RPC_URL=https://api.mainnet-beta.solana.com
-export JITO_URL=https://mainnet.block-engine.jito.wtf/api/v1/bundles
-export USE_MEV_PROTECTION=true
-export DEFAULT_TIMING_JITTER_MS=1000
-export MIN_SLICE_SIZE=0.01
-export MAX_SLICE_SIZE=1.0
-export API_HOST=0.0.0.0
-export API_PORT=8004
+cp .env.example .env
+# Edit .env with your settings
+```
+
+**Key Settings**:
+- `SOLANA_RPC_URL`: Solana RPC endpoint
+- `USE_MEV_PROTECTION`: Enable MEV protection (Jito/relay)
+- `DEFAULT_TIMING_JITTER_MS`: Default timing jitter in milliseconds
+- `MIN_SLICE_SIZE` / `MAX_SLICE_SIZE`: Order slicing bounds
+- `RELAY_POOL`: Comma-separated relay endpoints
+
+See `.env.example` for all options.
+
+**Configuration Schema**:
+```python
+{
+    "order_slicing": bool,
+    "timing_jitter_ms": int,  # Bounded: [0, timing_jitter_ms]
+    "use_mev_protection": bool,
+    "routing_strategy": "direct" | "jito" | "relay" | "multi_hop",
+    "priority_fee": Optional[int]
+}
 ```
 
 ## 🧪 Testing
 
 ```bash
-# Run tests
+# Run all tests
 pytest
+
+# Run invariant tests
+pytest tests/test_invariants.py
 
 # With coverage
 pytest --cov=src --cov-report=html
 ```
+
+### Invariant Tests
+
+The engine includes tests that prove invariants always hold:
+
+- **Replay Guard**: Same intent cannot execute twice
+- **Risk Monotonicity**: Higher risk → better privacy settings
+- **Receipt Gating**: Invalid Arcium receipt → no execution
+- **Adapter Correctness**: Slices within bounds, totals correct
+- **Timing Jitter Bounds**: Jitter always within specified range
+
+See `tests/test_invariants.py` for details.
+
+### Example: Ghost Buy
+
+Run the end-to-end example:
+
+```bash
+python examples/ghost-buy.py
+```
+
+This demonstrates the full execution pipeline:
+1. Intent creation and validation
+2. Replay guard (nullifier check)
+3. Privacy config selection
+4. Route selection
+5. Order slicing and timing jitter
+6. Transaction building (simulated)
+7. Receipt generation
 
 ## 📦 Project Structure
 
 ```
 evalys-execution-engine/
 ├── src/
+│   ├── intents/        # Intent handling
+│   │   ├── envelope.py      # IntentEnvelopeV1 model
+│   │   └── nullifier.py      # Replay guard
+│   ├── routing/        # Transaction routing
+│   │   ├── relay_selector.py # Route selection
+│   │   ├── jitter.py         # Timing jitter
+│   │   └── batcher.py        # Batch scheduling
+│   ├── adapters/       # Launchpad adapters (interface)
+│   ├── receipts/       # Receipt management
+│   │   ├── models.py        # Receipt models
+│   │   └── verify.py         # Arcium receipt verification
 │   ├── execution/      # Core execution logic
 │   │   ├── order_slicer.py
 │   │   ├── timing_randomizer.py
@@ -203,24 +301,48 @@ evalys-execution-engine/
 │   │   ├── jito_client.py
 │   │   └── private_routing.py
 │   ├── api/            # REST API
-│   ├── config/         # Configuration
-│   └── utils/          # Utilities
-├── tests/              # Tests
+│   ├── config/          # Configuration
+│   └── utils/           # Utilities
+├── docs/
+│   ├── execution-spec.md  # Detailed execution specification
+│   └── runbook.md         # Operations guide
+├── examples/
+│   └── ghost-buy.py       # End-to-end example
+├── tests/
+│   ├── test_invariants.py  # Invariant tests
+│   └── ...
+├── .env.example
 ├── requirements.txt
 ├── setup.py
 └── README.md
 ```
 
-## 📝 Implementation Status
+## 📊 Measurable Behavior
 
-- ✅ Order slicing with randomization
-- ✅ Timing randomization (Gaussian & uniform)
-- ✅ Transaction building
-- ✅ Execution monitoring
-- ⚠️ Jito bundle submission (framework ready, needs implementation)
-- ⚠️ Private routing (basic structure, needs enhancement)
+Instead of vague claims, here's what the engine actually does:
 
-**Note**: The execution engine provides the framework. Jito bundle submission and advanced private routing need full implementation based on Jito API specifications.
+**Order Slicing**:
+- Fragments orders into `n` slices (configurable)
+- Each slice size is randomized within `[min_slice_size, max_slice_size]` bounds
+- Total of slices equals original amount (within rounding)
+
+**Timing Jitter**:
+- Applies delay using uniform or Gaussian distribution
+- Delay is bounded by `[0, timing_jitter_ms / 1000]` seconds
+- Jitter is applied per slice with cumulative delays
+
+**MEV Protection**:
+- **Direct**: Standard RPC submission (no protection)
+- **Jito**: Bundle submission via Jito API (if available)
+- **Relay**: Single-hop relay with uniform random selection from relay pool
+- **Multi-hop**: n-hop relay mesh with uniform random per hop (planned)
+
+**Replay Protection**:
+- Nullifier computed as `SHA256(intent_id + user_id + token_mint + amount_sol + created_at)`
+- Nullifier store checked before execution
+- Same nullifier = same execution (rejected as replay)
+
+See [Execution Spec](docs/execution-spec.md) for detailed specifications and invariants.
 
 ## 🤝 Contributing
 
@@ -243,12 +365,35 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 - [evalys-launchpad-adapters](https://github.com/evalysfun/evalys-launchpad-adapters) - Launchpad integrations
 - [evalys-curve-intelligence](https://github.com/evalysfun/evalys-curve-intelligence) - Curve analysis
 
+## 📚 Documentation
+
+- **[Execution Spec](docs/execution-spec.md)**: Detailed specification of execution pipeline, inputs/outputs, and invariants
+- **[Runbook](docs/runbook.md)**: Operations guide for deployment, monitoring, and troubleshooting
+- **[Examples](examples/)**: End-to-end examples demonstrating usage
+
+## 🔒 Security
+
+- **Replay Protection**: Nullifier-based duplicate execution prevention
+- **Input Validation**: All inputs validated before processing
+- **Safe Logging**: Never logs sensitive data (see runbook)
+- **Receipt Verification**: Arcium receipt verification (if using Arcium)
+
+See [Execution Spec](docs/execution-spec.md) for security considerations.
+
 ## 📞 Support
 
 - **Issues**: [GitHub Issues](https://github.com/evalysfun/evalys-execution-engine/issues)
-- **Discord**: [Coming Soon]
+- **Documentation**: See `docs/` directory
+- **Related Projects**: See below
+
+## 🔗 Related Projects
+
+- [evalys-privacy-engine](https://github.com/evalysfun/evalys-privacy-engine) - Privacy mode orchestration
+- [evalys-burner-swarm](https://github.com/evalysfun/evalys-burner-swarm) - Burner wallet management
+- [evalys-launchpad-adapters](https://github.com/evalysfun/evalys-launchpad-adapters) - Launchpad integrations
+- [evalys-curve-intelligence](https://github.com/evalysfun/evalys-curve-intelligence) - Curve analysis
 
 ---
 
-**Evalys Execution Engine** - Privacy-preserving transaction execution ⚡
+**Evalys Execution Engine** - Deterministic transaction execution with measurable privacy techniques ⚡
 
